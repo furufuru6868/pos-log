@@ -1439,8 +1439,311 @@ if ("serviceWorker" in navigator) {
   render();
 })();
 </script>
+
+<style>
+#posLinkPanel {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 12px 0;
+}
+#posLinkPanel button {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px;
+  border: none;
+  border-radius: 10px;
+  font-weight: bold;
+}
+#posLinkStart {
+  background: #2563eb;
+  color: white;
+}
+#posLinkCopy, #posLinkShare {
+  background: #dbeafe;
+  color: #2563eb;
+}
+#posLinkStop {
+  background: #fee2e2;
+  color: #dc2626;
+}
+#posLinkStatus {
+  font-size: 14px;
+  margin: 10px 0;
+  color: #64748b;
+}
+#posLinkUrl {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: white;
+  box-sizing: border-box;
+}
+#posLinkPanel [hidden] {
+  display: none !important;
+}
+</style>
+
+<script>
+(() => {
+  "use strict";
+
+  const panel = document.createElement("section");
+  panel.id = "posLinkPanel";
+
+  panel.innerHTML = `
+    <strong>2台リアルタイム連携</strong>
+
+    <div id="posLinkStatus">
+      ● 未接続
+    </div>
+
+    <button id="posLinkStart" type="button">
+      2台連携を開始
+    </button>
+
+    <div id="posLinkControls" hidden>
+      <input id="posLinkUrl"
+        type="text" readonly>
+
+      <button id="posLinkCopy" type="button">
+        接続リンクをコピー
+      </button>
+
+      <button id="posLinkShare" type="button">
+        接続リンクを共有
+      </button>
+
+      <button id="posLinkStop" type="button">
+        2台連携を終了
+      </button>
+    </div>
+  `;
+
+  $("checkoutBtn").before(panel);
+
+  let link = null;
+  let sending = false;
+  let running = false;
+  let stopping = false;
+  let timer = null;
+  let pending = false;
+
+  const startButton = $("posLinkStart");
+  const controls = $("posLinkControls");
+  const stopButton = $("posLinkStop");
+
+  function status(message, color) {
+    $("posLinkStatus").textContent = message;
+    $("posLinkStatus").style.color =
+      color || "#64748b";
+  }
+
+  function getDisplay() {
+    const total = cartTotal();
+    const received = money(
+      $("received").value, true
+    );
+
+    return {
+      items: cart.map(item => ({
+        name: item.name,
+        price: item.price,
+        qty: item.qty
+      })),
+      total,
+      received,
+      change: received === null
+        ? null
+        : received - total
+    };
+  }
+
+  async function publish() {
+    if (!running || stopping || !link) return;
+
+    if (Date.now() >= link.getExpiry()) {
+      running = false;
+      clearInterval(timer);
+      controls.hidden = true;
+      startButton.hidden = false;
+      status("● 接続期限切れ", "#dc2626");
+      return;
+    }
+
+    if (sending) {
+      pending = true;
+      return;
+    }
+
+    if (!link.isConnected()) {
+      status("● 通信切断・再接続待ち", "#dc2626");
+      return;
+    }
+
+    sending = true;
+
+    try {
+      const success = await link.sendDisplay(
+        getDisplay()
+      );
+
+      if (running && !stopping) {
+        status(
+          success
+            ? "● 連携データ送信中"
+            : "● 通信待ち",
+          success ? "#059669" : "#dc2626"
+        );
+      }
+    } catch (error) {
+      status("● 送信エラー", "#dc2626");
+    } finally {
+      sending = false;
+
+      if (pending) {
+        pending = false;
+        publish();
+      }
+    }
+  }
+
+  startButton.onclick = async () => {
+    startButton.disabled = true;
+    status("● 接続準備中...");
+
+    try {
+      if (!navigator.onLine) {
+        throw new Error(
+          "インターネットに接続してください"
+        );
+      }
+
+      if (!link) {
+        await import("./firebase-link.js");
+        link = window.POSLink;
+      }
+
+      const url = await link.createRoom();
+
+      $("posLinkUrl").value = url;
+
+      running = true;
+      startButton.hidden = true;
+      controls.hidden = false;
+
+      status("● 連携開始", "#059669");
+
+      clearInterval(timer);
+      timer = setInterval(publish, 3000);
+
+      publish();
+
+    } catch (error) {
+      status(
+        "● " + error.message,
+        "#dc2626"
+      );
+    } finally {
+      startButton.disabled = false;
+    }
+  };
+
+  $("posLinkCopy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        $("posLinkUrl").value
+      );
+      alert("接続リンクをコピーしました");
+    } catch {
+      $("posLinkUrl").select();
+      alert("リンクを手動でコピーしてください");
+    }
+  };
+
+  $("posLinkShare").onclick = async () => {
+    const url = $("posLinkUrl").value;
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "POS LOG お客様用画面",
+          url
+        });
+      } else {
+        await navigator.clipboard.writeText(url);
+        alert("接続リンクをコピーしました");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        alert("リンクを手動で共有してください");
+      }
+    }
+  };
+
+  stopButton.onclick = async () => {
+    if (!confirm("2台連携を終了しますか？")) {
+      return;
+    }
+
+    stopping = true;
+    stopButton.disabled = true;
+    clearInterval(timer);
+
+    try {
+      if (sending) {
+        throw new Error(
+          "送信中です。少し待って再度お試しください"
+        );
+      }
+
+      await link.closeRoom();
+
+      running = false;
+      pending = false;
+      controls.hidden = true;
+      startButton.hidden = false;
+      $("posLinkUrl").value = "";
+
+      status("● 未接続");
+
+    } catch (error) {
+      alert(error.message);
+      timer = setInterval(publish, 3000);
+    } finally {
+      stopping = false;
+      stopButton.disabled = false;
+    }
+  };
+
+  const previousRenderChange = renderChange;
+
+  renderChange = function() {
+    previousRenderChange();
+    publish();
+  };
+
+  window.addEventListener("online", publish);
+
+  window.addEventListener("offline", () => {
+    if (running) {
+      status("● 通信切断", "#dc2626");
+    }
+  });
+
+  const version =
+    document.querySelector("header small");
+
+  if (version) {
+    version.textContent = "Ver.0.3.1";
+  }
+})();
+</script>
 </body>
 </html>
+
 
 
 
