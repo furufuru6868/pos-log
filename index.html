@@ -1153,7 +1153,294 @@ if ("serviceWorker" in navigator) {
   render();
 })();
 </script>
+
+<style>
+#customerDisplay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #f1f5f9;
+  color: #1e293b;
+  overflow-y: auto;
+  padding: 20px;
+  box-sizing: border-box;
+}
+#customerDisplay[hidden] {
+  display: none !important;
+}
+.customer-panel {
+  max-width: 760px;
+  margin: auto;
+  background: white;
+  border-radius: 20px;
+  padding: 24px;
+}
+.customer-logo {
+  color: #2563eb;
+  font-size: 24px;
+  font-weight: bold;
+  text-align: center;
+}
+.customer-caption {
+  text-align: center;
+  color: #64748b;
+  margin: 12px 0;
+}
+.customer-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 18px;
+}
+.customer-total {
+  text-align: center;
+  color: #2563eb;
+  font-size: clamp(42px, 10vw, 80px);
+  font-weight: bold;
+  margin: 12px 0 24px;
+}
+.customer-money-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  text-align: center;
+}
+.customer-money-box {
+  background: #f8fafc;
+  padding: 16px 8px;
+  border-radius: 12px;
+}
+.customer-money-value {
+  font-size: clamp(24px, 6vw, 42px);
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+#customerChange {
+  color: #059669;
+}
+#customerBack {
+  width: 100%;
+  margin-top: 24px;
+  padding: 15px;
+  background: #e2e8f0;
+  color: #334155;
+  border: none;
+  border-radius: 12px;
+}
+#registerWarning {
+  background: #fff7ed;
+  color: #9a3412;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+#registerWarning[hidden] {
+  display: none !important;
+}
+#customerOpen {
+  width: 100%;
+  padding: 14px;
+  margin: 10px 0;
+  border: 1px solid #2563eb;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: bold;
+}
+</style>
+
+<section id="customerDisplay" hidden>
+  <div class="customer-panel">
+    <div class="customer-logo">POS LOG</div>
+    <div class="customer-caption">
+      お会計のご案内
+    </div>
+
+    <div id="customerItems"></div>
+
+    <div class="customer-caption">
+      お会計金額（税込）
+    </div>
+    <div id="customerTotal"
+         class="customer-total">¥0</div>
+
+    <div class="customer-money-grid">
+      <div class="customer-money-box">
+        <div>お預かり金額</div>
+        <div id="customerReceived"
+             class="customer-money-value">¥0</div>
+      </div>
+      <div class="customer-money-box">
+        <div id="customerChangeLabel">お釣り</div>
+        <div id="customerChange"
+             class="customer-money-value">¥0</div>
+      </div>
+    </div>
+
+    <p class="customer-caption">
+      ご来店ありがとうございます！
+    </p>
+
+    <button id="customerBack" type="button">
+      店員用画面に戻る
+    </button>
+  </div>
+</section>
+
+<script>
+(() => {
+  "use strict";
+
+  const display = $("customerDisplay");
+  const checkoutButton = $("checkoutBtn");
+
+  const openButton = el(
+    "button", "お客様用画面を表示"
+  );
+  openButton.id = "customerOpen";
+  openButton.type = "button";
+
+  const warning = el("div");
+  warning.id = "registerWarning";
+
+  const warningText = el("div");
+  const cashButton = el(
+    "button", "開店処理・現金管理へ"
+  );
+  cashButton.type = "button";
+  cashButton.style.marginTop = "8px";
+
+  cashButton.onclick = () => show("cash");
+
+  warning.append(warningText, cashButton);
+  checkoutButton.before(openButton, warning);
+
+  function updateCustomer() {
+    const total = cartTotal();
+    const raw = money($("received").value, true);
+    const received = raw === null ? 0 : raw;
+
+    const items = $("customerItems");
+    items.replaceChildren();
+
+    cart.forEach(item => {
+      const line = el("div", undefined, "customer-item");
+
+      line.append(
+        el("span", item.name + " × " + item.qty),
+        el("strong", yen(item.price * item.qty))
+      );
+
+      items.append(line);
+    });
+
+    if (!cart.length) {
+      items.append(
+        el("p", "ご注文をお待ちしております",
+          "customer-caption")
+      );
+    }
+
+    $("customerTotal").textContent = yen(total);
+    $("customerReceived").textContent =
+      raw === null ? "—" : yen(received);
+
+    const enough = received >= total;
+
+    $("customerChangeLabel").textContent =
+      raw === null || enough ? "お釣り" : "不足金額";
+
+    $("customerChange").textContent =
+      raw === null ? "—" :
+      yen(Math.abs(received - total));
+
+    $("customerChange").style.color =
+      raw === null || enough ? "#059669" : "#dc2626";
+  }
+
+  function updateWarning() {
+    let message = "";
+    let needsCash = false;
+
+    const event = active();
+    const total = cartTotal();
+    const received = money(
+      $("received").value, true
+    );
+
+    if (!storageOK) {
+      message = "データ保存に問題があります。";
+    } else if (!event) {
+      message = "イベントを選択してください。";
+    } else if (
+      today() < event.start ||
+      today() > event.end
+    ) {
+      message = "今日はイベント開催期間外です。";
+    } else if (!openSession()) {
+      message = session()?.closed
+        ? "本日のレジは締め処理済みです。"
+        : "本日の開店処理が必要です。";
+      needsCash = true;
+    } else if (!cart.length) {
+      message = "商品を選択してください。";
+    } else if (received === null) {
+      message = "お預かり金額を入力してください。";
+    } else if (received < total) {
+      message = "お預かり金額が " +
+        yen(total - received) + " 不足しています。";
+    } else if (checkoutButton.disabled) {
+      message = "会計条件を確認してください。";
+    }
+
+    warningText.textContent = message;
+    warning.hidden = !message;
+    cashButton.hidden = !needsCash;
+  }
+
+  let previousOverflow = "";
+
+  openButton.onclick = () => {
+    updateCustomer();
+    previousOverflow = document.body.style.overflow;
+    display.hidden = false;
+    document.body.style.overflow = "hidden";
+  };
+
+  $("customerBack").onclick = () => {
+    display.hidden = true;
+    document.body.style.overflow = previousOverflow;
+  };
+
+  const previousRenderChange = renderChange;
+
+  renderChange = function() {
+    previousRenderChange();
+    updateWarning();
+
+    if (!display.hidden) {
+      updateCustomer();
+    }
+  };
+
+  $("received").addEventListener(
+    "input", updateWarning
+  );
+
+  const version = document.querySelector("header small");
+
+  if (version) {
+    version.textContent = "Ver.0.3.0";
+  }
+
+  render();
+})();
+</script>
 </body>
 </html>
+
 
 
