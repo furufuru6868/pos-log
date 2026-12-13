@@ -712,7 +712,51 @@ denoms.forEach((d,i)=>{
  $("denominationInputs").append(r);
 });
 ["eventStart","eventEnd","expenseDate"].forEach(id=>$(id).value=today());
+
 render();
+</script>
+
+<script>
+document.querySelector("header small").textContent = "Ver.0.2";
+
+const manifest = document.createElement("link");
+manifest.rel = "manifest";
+manifest.href = "./manifest.json";
+document.head.appendChild(manifest);
+
+const offlineStatus = document.createElement("div");
+offlineStatus.style.cssText =
+  "padding:8px;text-align:center;font-size:12px;background:#e8efff;color:#2563eb;";
+document.querySelector("header").after(offlineStatus);
+
+function updateOfflineStatus() {
+  if (!navigator.onLine) {
+    offlineStatus.textContent = "● オフラインモード";
+  } else if (navigator.serviceWorker?.controller) {
+    offlineStatus.textContent = "● オフライン利用準備完了";
+  } else {
+    offlineStatus.textContent = "オフライン利用準備中";
+  }
+}
+
+window.addEventListener("online", updateOfflineStatus);
+window.addEventListener("offline", updateOfflineStatus);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener(
+    "controllerchange", updateOfflineStatus
+  );
+  navigator.serviceWorker.register("./sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(updateOfflineStatus)
+    .catch(() => {
+      offlineStatus.textContent = "オフライン設定失敗";
+    });
+  updateOfflineStatus();
+} else {
+  offlineStatus.textContent = "オフライン機能非対応";
+}
 </script>
 </body>
 </html>
+
