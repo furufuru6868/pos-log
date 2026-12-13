@@ -757,6 +757,403 @@ if ("serviceWorker" in navigator) {
   offlineStatus.textContent = "オフライン機能非対応";
 }
 </script>
+
+<script>
+(() => {
+  "use strict";
+
+  function ask(label, value) {
+    return prompt(label, String(value ?? ""));
+  }
+
+  function editEvent(id, duplicate = false) {
+    const e = state.events.find(x => x.id === id);
+    if (!e) return;
+
+    const name = ask("イベント名", e.name);
+    if (name === null) return;
+
+    const place = ask("開催場所", e.place);
+    if (place === null) return;
+
+    const start = ask("開始日 YYYY-MM-DD",
+      duplicate ? today() : e.start);
+    if (start === null) return;
+
+    const end = ask("終了日 YYYY-MM-DD",
+      duplicate ? start : e.end);
+    if (end === null) return;
+
+    const memo = ask("メモ", e.memo);
+    if (memo === null) return;
+
+    if (!name.trim() || !validDate(start) ||
+        !validDate(end) || start > end) {
+      return alert("入力内容を確認してください");
+    }
+
+    if (!duplicate && state.sessions.some(s =>
+      s.eventId === id &&
+      (s.date < start || s.date > end)
+    )) {
+      return alert("営業記録が開催期間外になるため変更できません");
+    }
+
+    const next = clone();
+    const data = {
+      id: duplicate ? uid() : id,
+      name: name.trim(),
+      place: place.trim(),
+      start, end,
+      memo: memo.trim()
+    };
+
+    if (duplicate) {
+      next.events.push(data);
+    } else {
+      Object.assign(
+        next.events.find(x => x.id === id),
+        data
+      );
+    }
+
+    if (save(next)) {
+      detailId = data.id;
+      render();
+      alert(duplicate ? "複製しました" : "更新しました");
+    }
+  }
+
+  function editProduct(id) {
+    const p = state.products.find(x => x.id === id);
+    if (!p) return;
+
+    if (cart.some(x => x.id === id)) {
+      return alert("注文中の商品は編集できません");
+    }
+
+    const name = ask("商品名", p.name);
+    if (name === null) return;
+
+    const raw = ask("税込価格", p.price);
+    if (raw === null) return;
+
+    const price = money(raw);
+
+    if (!name.trim() || price === null) {
+      return alert("商品名と価格を確認してください");
+    }
+
+    const next = clone();
+    Object.assign(
+      next.products.find(x => x.id === id),
+      {name: name.trim(), price}
+    );
+
+    if (save(next)) render();
+  }
+
+  function editExpense(id) {
+    const e = state.expenses.find(x => x.id === id);
+    if (!e) return;
+
+    const date = ask("日付 YYYY-MM-DD", e.date);
+    if (date === null) return;
+
+    const category = ask("経費区分", e.category);
+    if (category === null) return;
+
+    const raw = ask("金額", e.amount);
+    if (raw === null) return;
+
+    const memo = ask("メモ", e.memo);
+    if (memo === null) return;
+
+    const amount = money(raw);
+
+    if (!validDate(date) ||
+        !category.trim() || amount === null) {
+      return alert("入力内容を確認してください");
+    }
+
+    const next = clone();
+    Object.assign(
+      next.expenses.find(x => x.id === id),
+      {
+        date,
+        category: category.trim(),
+        amount,
+        memo: memo.trim()
+      }
+    );
+
+    if (save(next)) render();
+  }
+
+  // 年度別比較
+  const compareCard = el("div", undefined, "card");
+  compareCard.append(el("h3", "年度別イベント比較"));
+
+  const selectA = el("select");
+  const selectB = el("select");
+  const result = el("div");
+
+  compareCard.append(
+    el("label", "比較元イベント"),
+    selectA,
+    el("label", "比較先イベント"),
+    selectB,
+    result
+  );
+
+  $("events").append(compareCard);
+
+  function compare() {
+    result.replaceChildren();
+
+    const a = state.events.find(e => e.id === selectA.value);
+    const b = state.events.find(e => e.id === selectB.value);
+
+    if (!a || !b || a.id === b.id) {
+      return empty(result, "異なる2つのイベントを選択してください");
+    }
+
+    const sa = salesTotal(a.id);
+    const sb = salesTotal(b.id);
+    const ca = costFor(a.id);
+    const cb = costFor(b.id);
+
+    const rows = [
+      ["売上", sa, sb],
+      ["経費", ca, cb],
+      ["収支差額", sa - ca, sb - cb]
+    ];
+
+    rows.forEach(([label, x, y]) => {
+      const block = el("div", undefined, "row");
+      const left = el("div");
+      const right = el("div");
+
+      left.append(
+        el("strong", label),
+        el("br"),
+        el("small", "比較元 " + yen(x))
+      );
+
+      right.append(
+        el("strong", yen(y)),
+        el("br"),
+        el("small",
+          "増減 " + (y - x >= 0 ? "+" : "") +
+          yen(y - x))
+      );
+
+      block.append(left, right);
+      result.append(block);
+    });
+
+    const rate = sa > 0
+      ? ((sb - sa) / sa * 100).toFixed(1) + "%"
+      : "算出不可";
+
+    result.append(
+      el("h3", "売上増減率 " + rate)
+    );
+
+    const max = Math.max(sa, sb, 1);
+
+    [[a, sa, "#94a3b8"], [b, sb, "#2563eb"]]
+      .forEach(([event, value, color]) => {
+        result.append(el("small",
+          event.start.slice(0, 4) + "年 " +
+          event.name + " " + yen(value)));
+
+        const bar = el("div");
+        bar.style.cssText =
+          "height:24px;border-radius:6px;margin:6px 0 14px;" +
+          "background:" + color + ";" +
+          "width:" + (value / max * 100) + "%";
+
+        result.append(bar);
+      });
+  }
+
+  selectA.onchange = compare;
+  selectB.onchange = compare;
+
+  function refreshCompare() {
+    [selectA, selectB].forEach(select => {
+      const previous = select.value;
+      select.replaceChildren();
+
+      const blank = el("option", "イベントを選択");
+      blank.value = "";
+      select.append(blank);
+
+      state.events.slice()
+        .sort((a,b) => b.start.localeCompare(a.start))
+        .forEach(e => {
+          const option = el("option", e.start + " " + e.name);
+          option.value = e.id;
+          select.append(option);
+        });
+
+      select.value = previous;
+    });
+
+    compare();
+  }
+
+  // CSV出力
+  function csvCell(value) {
+    let s = String(value ?? "");
+
+    if (typeof value === "string" &&
+        /^[\s]*[=+\-@]/.test(s)) {
+      s = "'" + s;
+    }
+
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+
+  function downloadCSV(name, rows) {
+    const csv = "\uFEFF" +
+      rows.map(r => r.map(csvCell).join(","))
+        .join("\r\n");
+
+    const blob = new Blob([csv], {
+      type: "text/csv;charset=utf-8"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const a = el("a");
+
+    a.href = url;
+    a.download = name + "-" + today() + ".csv";
+
+    document.body.append(a);
+    a.click();
+    a.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  function eventName(id) {
+    return state.events.find(e => e.id === id)?.name || "";
+  }
+
+  function exportSales() {
+    const rows = [[
+      "会計ID", "日付", "イベントID", "イベント",
+      "商品", "単価", "数量", "小計"
+    ]];
+
+    state.sales.forEach(s => {
+      s.items.forEach(i => {
+        rows.push([
+          s.id, s.date, s.eventId,
+          eventName(s.eventId),
+          i.name, i.price, i.qty,
+          i.price * i.qty
+        ]);
+      });
+    });
+
+    downloadCSV("pos-log-sales", rows);
+  }
+
+  function exportExpenses() {
+    const rows = [[
+      "日付", "イベントID", "イベント",
+      "経費区分", "金額", "メモ"
+    ]];
+
+    state.expenses.forEach(e => {
+      rows.push([
+        e.date, e.eventId,
+        eventName(e.eventId),
+        e.category, e.amount, e.memo
+      ]);
+    });
+
+    downloadCSV("pos-log-expenses", rows);
+  }
+
+  const csvCard = el("div", undefined, "card");
+  csvCard.append(el("h3", "CSV出力"));
+
+  const salesButton = btn("売上CSVを書き出す", exportSales);
+  const expenseButton = btn("経費CSVを書き出す", exportExpenses);
+
+  salesButton.classList.add("full");
+  expenseButton.classList.add("full");
+
+  csvCard.append(salesButton, expenseButton);
+  $("settings").append(csvCard);
+
+  // 既存画面に編集ボタンを追加
+  const oldRenderEvents = renderEvents;
+
+  renderEvents = function() {
+    oldRenderEvents();
+
+    const e = state.events.find(x => x.id === detailId);
+
+    if (e) {
+      const actions = el("div", undefined, "grid");
+
+      actions.append(
+        btn("イベント編集", () => editEvent(e.id)),
+        btn("イベント複製", () => editEvent(e.id, true))
+      );
+
+      $("eventDetail").append(actions);
+    }
+
+    refreshCompare();
+  };
+
+  const oldRenderExpenses = renderExpenses;
+
+  renderExpenses = function() {
+    oldRenderExpenses();
+
+    const records = state.expenses
+      .filter(e => e.eventId === $("expenseEvent").value)
+      .slice().reverse();
+
+    $("expenseList").querySelectorAll(".row")
+      .forEach((r, i) => {
+        if (records[i]) {
+          r.append(btn("編集",
+            () => editExpense(records[i].id)));
+        }
+      });
+  };
+
+  const oldRender = render;
+
+  render = function() {
+    oldRender();
+
+    $("productList").querySelectorAll(".row")
+      .forEach((r, i) => {
+        const p = state.products[i];
+
+        if (p) {
+          r.append(btn("編集",
+            () => editProduct(p.id)));
+        }
+      });
+  };
+
+  document.querySelector("header small").textContent =
+    "Ver.0.2.1";
+
+  render();
+})();
+</script>
 </body>
 </html>
+
 
