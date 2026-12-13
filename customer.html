@@ -1,0 +1,316 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+ content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>POS LOG お客様用画面</title>
+<style>
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-family: -apple-system, BlinkMacSystemFont,
+    sans-serif;
+  padding: 20px;
+}
+header {
+  max-width: 1000px;
+  margin: 0 auto 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.logo {
+  color: #2563eb;
+  font-size: 28px;
+  font-weight: 800;
+}
+#status {
+  font-size: 14px;
+  color: #64748b;
+}
+.panel {
+  max-width: 1000px;
+  margin: auto;
+  padding: 24px;
+  background: white;
+  border-radius: 24px;
+  box-shadow: 0 4px 20px #00000008;
+}
+h1 {
+  font-size: 22px;
+  text-align: center;
+  margin: 0 0 24px;
+}
+.item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: clamp(18px, 3vw, 28px);
+}
+.caption {
+  color: #64748b;
+  text-align: center;
+  margin: 20px 0 8px;
+}
+.total {
+  font-size: clamp(44px, 10vw, 100px);
+  font-weight: 800;
+  color: #2563eb;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.money-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 24px;
+}
+.money-box {
+  padding: 20px 8px;
+  border-radius: 16px;
+  background: #f1f5f9;
+  text-align: center;
+}
+.amount {
+  font-size: clamp(24px, 5vw, 56px);
+  font-weight: 800;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+#change {
+  color: #059669;
+}
+#message {
+  text-align: center;
+  color: #64748b;
+  margin-top: 28px;
+}
+[hidden] {
+  display: none !important;
+}
+@media (orientation: landscape) and (min-width: 700px) {
+  #content {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+    align-items: center;
+  }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">POS LOG</div>
+  <div id="status">● 接続準備中</div>
+</header>
+
+<main class="panel">
+  <h1>お会計のご案内</h1>
+
+  <div id="content" hidden>
+    <div id="items"></div>
+
+    <div>
+      <div class="caption">
+        お会計金額（税込）
+      </div>
+      <div id="total" class="total">—</div>
+
+      <div class="money-grid">
+        <div class="money-box">
+          <div>お預かり金額</div>
+          <div id="received" class="amount">—</div>
+        </div>
+
+        <div class="money-box">
+          <div id="changeLabel">お釣り</div>
+          <div id="change" class="amount">—</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p id="message">接続を確認しています...</p>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+
+const yen = n =>
+  "¥" + n.toLocaleString("ja-JP");
+
+const roomId = location.hash.slice(1);
+
+let latest = null;
+let link = null;
+let failed = false;
+
+function validMoney(n) {
+  return Number.isSafeInteger(n) && n >= 0;
+}
+
+function hideDisplay(message) {
+  $("content").hidden = true;
+  $("items").replaceChildren();
+  $("total").textContent = "—";
+  $("received").textContent = "—";
+  $("change").textContent = "—";
+  $("message").textContent = message;
+  $("status").textContent = "● 未接続";
+  $("status").style.color = "#dc2626";
+}
+
+function render() {
+  if (failed) {
+    hideDisplay("接続用リンクを確認してください");
+    return;
+  }
+
+  if (!navigator.onLine ||
+      !link || !link.isConnected()) {
+    hideDisplay("通信を確認しています...");
+    return;
+  }
+
+  if (!latest) {
+    hideDisplay("レジとの接続をお待ちください");
+    return;
+  }
+
+  if (Date.now() >= latest.expiresAt) {
+    hideDisplay("接続の有効期限が切れました");
+    return;
+  }
+
+  if (!Number.isFinite(latest.updatedAt) ||
+      Date.now() - latest.updatedAt > 15000) {
+    hideDisplay("レジからの通信を待っています");
+    return;
+  }
+
+  if (!Array.isArray(latest.items) ||
+      !validMoney(latest.total)) {
+    hideDisplay("会計情報を確認しています");
+    return;
+  }
+
+  const root = $("items");
+  root.replaceChildren();
+
+  for (const item of latest.items) {
+    if (!item ||
+        typeof item.name !== "string" ||
+        !validMoney(item.price) ||
+        !Number.isSafeInteger(item.qty) ||
+        item.qty <= 0 ||
+        !validMoney(item.price * item.qty)) {
+      hideDisplay("会計情報を確認しています");
+      return;
+    }
+
+    const row = document.createElement("div");
+    row.className = "item";
+
+    const name = document.createElement("span");
+    name.textContent =
+      item.name + " × " + item.qty;
+
+    const price = document.createElement("strong");
+    price.textContent =
+      yen(item.price * item.qty);
+
+    row.append(name, price);
+    root.append(row);
+  }
+
+  if (!latest.items.length) {
+    root.textContent = "ご注文をお待ちしております";
+  }
+
+  $("total").textContent = yen(latest.total);
+
+  const received = latest.received;
+
+  $("received").textContent =
+    validMoney(received) ? yen(received) : "—";
+
+  if (validMoney(received)) {
+    const difference = received - latest.total;
+
+    $("changeLabel").textContent =
+      difference >= 0 ? "お釣り" : "不足金額";
+
+    $("change").textContent =
+      yen(Math.abs(difference));
+
+    $("change").style.color =
+      difference >= 0 ? "#059669" : "#dc2626";
+  } else {
+    $("changeLabel").textContent = "お釣り";
+    $("change").textContent = "—";
+  }
+
+  $("content").hidden = false;
+  $("status").textContent = "● 接続中";
+  $("status").style.color = "#059669";
+  $("message").textContent =
+    "ご来店ありがとうございます！";
+}
+
+async function start() {
+  if (!/^[a-f0-9]{32}$/.test(roomId)) {
+    failed = true;
+    hideDisplay(
+      "店員用端末で発行した接続リンクを開いてください"
+    );
+    return;
+  }
+
+  try {
+    await import("./firebase-link.js");
+
+    link = window.POSLink;
+
+    await link.joinRoom(
+      roomId,
+      data => {
+        latest = data;
+        render();
+      },
+      () => {
+        failed = true;
+        render();
+      }
+    );
+
+    setInterval(render, 1000);
+
+    window.addEventListener("offline", render);
+    window.addEventListener("online", render);
+    document.addEventListener(
+      "visibilitychange", render
+    );
+
+  } catch (error) {
+    hideDisplay(
+      "接続できません。通信環境を確認して再読み込みしてください"
+    );
+  }
+}
+
+start();
+</script>
+
+</body>
+</html>
