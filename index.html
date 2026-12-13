@@ -1,0 +1,718 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2563eb">
+<title>POS LOG</title>
+<style>
+*{box-sizing:border-box}
+:root{
+ --blue:#2563eb;
+ --bg:#f1f5f9;
+ --text:#1e293b;
+ --muted:#64748b;
+ --red:#dc2626;
+ --green:#059669;
+}
+body{
+ margin:0;background:var(--bg);color:var(--text);
+ font-family:-apple-system,BlinkMacSystemFont,sans-serif;
+}
+header{
+ background:white;padding:18px;display:flex;
+ align-items:center;justify-content:space-between;
+ border-bottom:1px solid #e2e8f0;
+}
+header strong{font-size:25px;color:var(--blue)}
+small{color:var(--muted)}
+main{max-width:1100px;margin:auto;padding:14px 14px 110px}
+.page{display:none}
+.page.active{display:block}
+.card{
+ background:white;border-radius:16px;padding:16px;
+ margin-bottom:14px;box-shadow:0 2px 8px #00000008;
+}
+h2{font-size:21px;margin:8px 0 16px}
+h3{font-size:16px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--muted);margin-top:10px}
+input,select,textarea{
+ width:100%;padding:12px;border:1px solid #cbd5e1;
+ border-radius:9px;font-size:16px;background:white;
+ margin:6px 0;color:var(--text);
+}
+button{
+ border:0;border-radius:10px;padding:12px;
+ font-size:15px;font-weight:bold;cursor:pointer;
+ background:var(--blue);color:white;
+}
+button:disabled{opacity:.4}
+.full{width:100%;margin-top:8px}
+.secondary{background:#e8efff;color:var(--blue)}
+.danger{background:#fee2e2;color:var(--red)}
+.green{color:var(--green)}
+.red{color:var(--red)}
+.blue{color:var(--blue)}
+.amount{font-size:32px;font-weight:800;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.products{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));
+ gap:10px;
+}
+.product{
+ min-height:85px;background:#eff6ff;color:var(--text);
+ border:1px solid #bfdbfe;overflow-wrap:anywhere;
+}
+.product span{display:block;color:var(--blue);margin-top:8px}
+.row{
+ display:flex;align-items:center;justify-content:space-between;
+ gap:8px;padding:10px 0;border-bottom:1px solid #e2e8f0;
+}
+.row div{min-width:0;overflow-wrap:anywhere}
+.row button{padding:8px 12px}
+nav{
+ position:fixed;bottom:0;left:0;right:0;background:white;
+ display:flex;border-top:1px solid #e2e8f0;
+ padding:6px 0 calc(6px + env(safe-area-inset-bottom));
+ z-index:10;
+}
+nav button{
+ flex:1;background:white;color:var(--muted);
+ padding:7px 1px;font-size:10px;
+}
+nav button span{display:block;font-size:21px;margin-bottom:4px}
+nav button.active{color:var(--blue)}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.day{
+ background:#f8fafc;color:var(--text);
+ min-height:58px;padding:5px 2px;font-size:13px;
+ border:1px solid #e2e8f0;overflow:hidden;
+}
+.day.selected{border:2px solid var(--blue);background:#dbeafe}
+.day small{display:block;color:var(--blue);font-size:9px;overflow-wrap:anywhere}
+.week{text-align:center;font-size:12px;padding:6px 0}
+.notice{background:#fff7ed;color:#9a3412;padding:12px;border-radius:10px;margin-bottom:12px}
+.empty{color:var(--muted);padding:12px 0;font-size:14px}
+@media(min-width:750px){
+ .register-layout{display:grid;grid-template-columns:1.3fr 1fr;gap:14px;align-items:start}
+ .day{min-height:90px}
+ .products{grid-template-columns:repeat(4,1fr)}
+}
+</style>
+</head>
+<body>
+<header>
+ <strong>POS LOG</strong>
+ <small>Ver.0.1</small>
+</header>
+<main>
+<div id="storageError"></div>
+
+<section id="home" class="page active">
+ <h2>ダッシュボード</h2>
+ <div class="card">
+  <small>選択中のイベント</small>
+  <select id="activeEvent" onchange="selectEvent(this.value)"></select>
+  <small>イベント総売上</small>
+  <div class="amount blue" id="homeSales">¥0</div>
+  <div class="grid">
+   <div><small>経費合計</small><h3 class="red" id="homeCost"></h3></div>
+   <div><small>収支差額</small><h3 class="green" id="homeProfit"></h3></div>
+  </div>
+  <button class="full" onclick="show('register')">レジを開く</button>
+ </div>
+ <div class="card">
+  <h3>本日の営業状況</h3>
+  <div id="todayStatus"></div>
+  <button class="full secondary" onclick="show('cash')">開店・レジ締め</button>
+ </div>
+ <div class="card">
+  <h3>最近の会計</h3>
+  <div id="recentSales"></div>
+ </div>
+</section>
+
+<section id="register" class="page">
+ <h2>レジ</h2>
+ <div id="registerStatus"></div>
+ <div class="register-layout">
+  <div class="card">
+   <h3>商品一覧</h3>
+   <div id="productButtons" class="products"></div>
+  </div>
+  <div class="card">
+   <h3>注文内容</h3>
+   <div id="cartList"></div>
+   <small>お会計金額（税込）</small>
+   <div class="amount blue" id="cartTotal">¥0</div>
+   <label>お預かり金額</label>
+   <input id="received" type="number" inputmode="numeric" min="0" step="1" placeholder="0" oninput="renderChange()">
+   <div class="grid">
+    <button class="secondary" onclick="setReceived(1000)">¥1,000</button>
+    <button class="secondary" onclick="setReceived(5000)">¥5,000</button>
+    <button class="secondary" onclick="setReceived(10000)">¥10,000</button>
+    <button class="secondary" onclick="setReceived(cartTotal())">ちょうど</button>
+   </div>
+   <label>お釣り</label>
+   <div class="amount green" id="change">¥0</div>
+   <button id="checkoutBtn" class="full" onclick="checkout()">現金会計を確定</button>
+   <button class="full danger" onclick="clearCart()">注文取消</button>
+  </div>
+ </div>
+</section>
+
+<section id="events" class="page">
+ <h2>イベント管理</h2>
+ <div class="card">
+  <h3>新規イベント登録</h3>
+  <label>イベント名</label>
+  <input id="eventName" placeholder="例：夏祭り">
+  <label>開催場所</label>
+  <input id="eventPlace" placeholder="会場名">
+  <label>開始日</label>
+  <input id="eventStart" type="date">
+  <label>終了日</label>
+  <input id="eventEnd" type="date">
+  <label>メモ</label>
+  <textarea id="eventMemo" placeholder="出店内容・準備事項など"></textarea>
+  <button class="full" onclick="addEvent()">イベント登録</button>
+ </div>
+ <div class="card">
+  <h3>イベント一覧・過去の実績</h3>
+  <div id="eventList"></div>
+ </div>
+ <div class="card" id="eventDetail"></div>
+</section>
+
+<section id="calendarPage" class="page">
+ <h2>イベントカレンダー</h2>
+ <div class="card">
+  <div class="row">
+   <button class="secondary" onclick="moveMonth(-1)">‹</button>
+   <strong id="monthLabel"></strong>
+   <button class="secondary" onclick="moveMonth(1)">›</button>
+  </div>
+  <div id="calendar" class="calendar"></div>
+ </div>
+ <div class="card">
+  <h3 id="selectedDateLabel"></h3>
+  <div id="calendarDetail"></div>
+ </div>
+</section>
+
+<section id="expenses" class="page">
+ <h2>経費管理</h2>
+ <div class="card">
+  <label>対象イベント</label>
+  <select id="expenseEvent" onchange="renderExpenses()"></select>
+  <label>日付</label>
+  <input id="expenseDate" type="date">
+  <label>経費区分</label>
+  <select id="expenseCategory">
+   <option>交通費</option><option>出店費</option>
+   <option>仕入れ費</option><option>人件費</option>
+   <option>宿泊費</option><option>備品費</option>
+   <option>その他経費</option>
+  </select>
+  <label>金額</label>
+  <input id="expenseAmount" type="number" inputmode="numeric" min="1" placeholder="0">
+  <label>内容・メモ</label>
+  <input id="expenseMemo" placeholder="高速代、ガソリン代など">
+  <button class="full" onclick="addExpense()">経費を登録</button>
+ </div>
+ <div class="card">
+  <h3>経費履歴</h3>
+  <div class="amount red" id="expenseTotal"></div>
+  <div id="expenseList"></div>
+ </div>
+</section>
+
+<section id="cash" class="page">
+ <h2>現金管理</h2>
+ <div class="card">
+  <h3>開店時レジ金</h3>
+  <div id="cashEvent"></div>
+  <div id="openingForm">
+   <div id="denominationInputs"></div>
+   <small>釣銭準備金合計</small>
+   <div class="amount blue" id="openingTotal">¥0</div>
+   <button class="full" onclick="openRegister()">登録して営業開始</button>
+  </div>
+  <div id="openingStatus"></div>
+ </div>
+ <div class="card">
+  <h3>営業中の入金・出金</h3>
+  <select id="movementType">
+   <option value="in">入金</option>
+   <option value="out">出金</option>
+  </select>
+  <input id="movementAmount" type="number" inputmode="numeric" placeholder="金額">
+  <input id="movementMemo" placeholder="理由">
+  <button class="full" onclick="addMovement()">記録する</button>
+  <div id="movementList"></div>
+ </div>
+ <div class="card">
+  <h3>レジ締め</h3>
+  <div id="closingSummary"></div>
+  <label>実際の現金残高</label>
+  <input id="actualCash" type="number" inputmode="numeric" min="0" placeholder="金額" oninput="renderDifference()">
+  <div id="difference"></div>
+  <button class="full" onclick="closeRegister()">レジ締めを確定</button>
+ </div>
+</section>
+
+<section id="settings" class="page">
+ <h2>設定</h2>
+ <div class="card">
+  <h3>商品登録</h3>
+  <input id="productName" placeholder="商品名">
+  <input id="productPrice" type="number" inputmode="numeric" min="1" placeholder="税込価格">
+  <button class="full" onclick="addProduct()">商品を追加</button>
+  <div id="productList"></div>
+ </div>
+ <div class="card">
+  <h3>会計履歴</h3>
+  <div id="allSales"></div>
+ </div>
+ <div class="card">
+  <h3>バックアップ</h3>
+  <button class="full" onclick="backup()">データを書き出す</button>
+  <label>バックアップから復元</label>
+  <input type="file" accept=".json,application/json" onchange="restore(this)">
+  <small>端末の故障やデータ消失に備え、営業終了後に保存してください。</small>
+ </div>
+</section>
+</main>
+
+<nav>
+ <button data-page="home" class="active" onclick="show('home')"><span>⌂</span>ホーム</button>
+ <button data-page="register" onclick="show('register')"><span>▦</span>レジ</button>
+ <button data-page="events" onclick="show('events')"><span>⚑</span>イベント</button>
+ <button data-page="calendarPage" onclick="show('calendarPage')"><span>▣</span>予定</button>
+ <button data-page="expenses" onclick="show('expenses')"><span>¥</span>経費</button>
+ <button data-page="cash" onclick="show('cash')"><span>▤</span>現金</button>
+ <button data-page="settings" onclick="show('settings')"><span>⚙</span>設定</button>
+</nav>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const KEY="pos_log_v1";
+const uid=()=>crypto.randomUUID?.()||Date.now()+"-"+Math.random();
+const yen=n=>(n<0?"−":"")+"¥"+Math.abs(n).toLocaleString("ja-JP");
+const dateStr=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const today=()=>dateStr(new Date());
+const fresh=()=>({
+ version:1,products:[],events:[],sales:[],
+ expenses:[],sessions:[],activeEvent:""
+});
+let state=fresh(),cart=[],storageOK=true;
+let cursor=new Date();
+cursor.setDate(1);
+let selectedDate=today(),detailId="";
+const denoms=[10000,5000,2000,1000,500,100,50,10,5,1];
+
+function money(v,zero=false){
+ const n=Number(v);
+ return String(v).trim()!==""&&Number.isSafeInteger(n)&&
+ n>=(zero?0:1)&&n<=999999999? n:null;
+}
+function validDate(v){
+ if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+ const d=new Date(v+"T00:00:00");
+ return !isNaN(d)&&dateStr(d)===v;
+}
+function validState(s){
+ if(!s||s.version!==1)return false;
+ if(!["products","events","sales","expenses","sessions"].every(k=>Array.isArray(s[k])))return false;
+ const str=v=>typeof v==="string";
+ const pos=v=>Number.isSafeInteger(v)&&v>0;
+ const nonneg=v=>Number.isSafeInteger(v)&&v>=0;
+ const unique=a=>a.every(x=>x&&str(x.id))&&new Set(a.map(x=>x.id)).size===a.length;
+ if(!["products","events","sales","expenses","sessions"].every(k=>unique(s[k])))return false;
+ const eventExists=id=>s.events.some(e=>e.id===id);
+ if(!str(s.activeEvent)||(s.activeEvent&&!eventExists(s.activeEvent)))return false;
+ if(!s.products.every(p=>str(p.name)&&p.name&&pos(p.price)))return false;
+ if(!s.events.every(e=>str(e.name)&&e.name&&str(e.place)&&str(e.memo)&&validDate(e.start)&&validDate(e.end)&&e.start<=e.end))return false;
+ if(!s.sessions.every(r=>eventExists(r.eventId)&&validDate(r.date)&&nonneg(r.opening)&&Array.isArray(r.counts)&&r.counts.length===denoms.length&&r.counts.every(nonneg)&&r.opening===r.counts.reduce((a,n,i)=>a+n*denoms[i],0)&&Array.isArray(r.movements)&&r.movements.every(m=>["in","out"].includes(m.type)&&pos(m.amount)&&str(m.memo))&&(r.closed===null||(r.closed&&nonneg(r.closed.actual)&&Number.isSafeInteger(r.closed.expected)&&r.closed.difference===r.closed.actual-r.closed.expected))))return false;
+ if(new Set(s.sessions.map(r=>r.eventId+"/"+r.date)).size!==s.sessions.length)return false;
+ if(!s.sales.every(r=>eventExists(r.eventId)&&validDate(r.date)&&str(r.time)&&pos(r.total)&&nonneg(r.received)&&r.received>=r.total&&r.change===r.received-r.total&&s.sessions.some(t=>t.id===r.sessionId&&t.eventId===r.eventId&&t.date===r.date)&&Array.isArray(r.items)&&r.items.length>0&&r.items.every(i=>str(i.name)&&pos(i.price)&&pos(i.qty))&&r.total===r.items.reduce((a,i)=>a+i.price*i.qty,0)))return false;
+ return s.expenses.every(r=>eventExists(r.eventId)&&validDate(r.date)&&str(r.category)&&str(r.memo)&&pos(r.amount));
+}
+try{
+ const raw=localStorage.getItem(KEY);
+ if(raw){
+  const parsed=JSON.parse(raw);
+  if(!validState(parsed))throw Error("Invalid data");
+  state=parsed;
+ }
+ localStorage.setItem(KEY,JSON.stringify(state));
+}catch(e){
+ storageOK=false;
+ $("storageError").textContent="保存データを読み込めません。登録処理を停止しています。";
+}
+function save(next){
+ if(!storageOK){alert("保存機能を利用できません");return false}
+ if(!validState(next)){alert("データに不整合があります");return false}
+ try{
+  localStorage.setItem(KEY,JSON.stringify(next));
+  state=next;
+  return true;
+ }catch(e){
+  alert("保存できませんでした。空き容量を確認してください。");
+  return false;
+ }
+}
+function clone(){return JSON.parse(JSON.stringify(state))}
+function el(tag,text,cls){
+ const x=document.createElement(tag);
+ if(text!==undefined)x.textContent=text;
+ if(cls)x.className=cls;
+ return x;
+}
+function btn(text,fn,cls="secondary"){
+ const b=el("button",text,cls);b.onclick=fn;return b;
+}
+function row(root,title,sub,right,action){
+ const r=el("div",undefined,"row");
+ const l=el("div");
+ l.append(el("strong",title),el("br"),el("small",sub));
+ r.append(l);
+ if(right!==undefined)r.append(el("strong",right));
+ if(action)r.append(action);
+ root.append(r);
+}
+function empty(root,text){
+ root.append(el("div",text,"empty"));
+}
+function show(id){
+ document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===id));
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===id));
+ window.scrollTo(0,0);
+ render();
+}
+function active(){return state.events.find(e=>e.id===state.activeEvent)}
+function salesFor(id){return state.sales.filter(s=>s.eventId===id)}
+function costFor(id){return state.expenses.filter(e=>e.eventId===id).reduce((a,e)=>a+e.amount,0)}
+function salesTotal(id){return salesFor(id).reduce((a,s)=>a+s.total,0)}
+function session(){return state.sessions.find(s=>s.eventId===state.activeEvent&&s.date===today())}
+function openSession(){const s=session();return s&&!s.closed?s:null}
+function selectEvent(id){
+ if(cart.length&&!confirm("注文を取り消してイベントを切り替えますか？")){render();return}
+ const next=clone();next.activeEvent=id;
+ if(save(next)){
+  cart=[];$("received").value="";
+  $("actualCash").value="";render();
+ }
+}
+function renderSelect(id,value){
+ const x=$(id);x.replaceChildren();
+ const blank=el("option","イベントを選択");blank.value="";x.append(blank);
+ state.events.forEach(e=>{
+  const o=el("option",e.start+" "+e.name);o.value=e.id;x.append(o);
+ });
+ x.value=value||"";
+}
+function addEvent(){
+ const name=$("eventName").value.trim();
+ const start=$("eventStart").value,end=$("eventEnd").value;
+ if(!name||!validDate(start)||!validDate(end)||end<start)return alert("イベント名と開催期間を確認してください");
+ const next=clone();
+ const e={id:uid(),name,start,end,place:$("eventPlace").value.trim(),memo:$("eventMemo").value.trim()};
+ next.events.push(e);
+ if(!next.activeEvent)next.activeEvent=e.id;
+ if(save(next)){
+  detailId=e.id;
+  ["eventName","eventPlace","eventMemo"].forEach(id=>$(id).value="");
+  render();
+ }
+}
+function addProduct(){
+ const name=$("productName").value.trim(),price=money($("productPrice").value);
+ if(!name||price===null)return alert("商品名と税込価格を入力してください");
+ const next=clone();next.products.push({id:uid(),name,price});
+ if(save(next)){
+  $("productName").value="";$("productPrice").value="";render();
+ }
+}
+function removeProduct(id){
+ if(cart.some(i=>i.id===id))return alert("注文中の商品は削除できません");
+ if(!confirm("商品を削除しますか？過去の売上は残ります。"))return;
+ const next=clone();next.products=next.products.filter(p=>p.id!==id);
+ if(save(next))render();
+}
+function addCart(id){
+ const p=state.products.find(x=>x.id===id);
+ if(!p)return;
+ const item=cart.find(x=>x.id===id);
+ if(item)item.qty++;else cart.push({...p,qty:1});
+ renderCart();
+}
+function changeQty(id,n){
+ const item=cart.find(x=>x.id===id);
+ if(item)item.qty+=n;
+ cart=cart.filter(x=>x.qty>0);renderCart();
+}
+function cartTotal(){return cart.reduce((a,p)=>a+p.price*p.qty,0)}
+function setReceived(n){$("received").value=n;renderChange()}
+function clearCart(){
+ if(cart.length&&!confirm("注文を取り消しますか？"))return;
+ cart=[];$("received").value="";renderCart();
+}
+function renderCart(){
+ const root=$("cartList");root.replaceChildren();
+ if(!cart.length)empty(root,"商品を選択してください");
+ cart.forEach(p=>{
+  const r=el("div",undefined,"row");
+  const l=el("div");l.append(el("strong",p.name),el("br"),el("small",yen(p.price*p.qty)));
+  r.append(l,btn("−",()=>changeQty(p.id,-1)),el("strong",String(p.qty)),btn("＋",()=>changeQty(p.id,1)));
+  root.append(r);
+ });
+ $("cartTotal").textContent=yen(cartTotal());
+ renderChange();
+}
+function renderChange(){
+ const n=money($("received").value,true),t=cartTotal();
+ $("change").textContent=n===null||n<t?"—":yen(n-t);
+ $("checkoutBtn").disabled=!storageOK||!openSession()||!t||n===null||n<t;
+}
+function checkout(){
+ const s=openSession(),t=cartTotal(),n=money($("received").value,true);
+ if(!s||!t||n===null||n<t)return alert("開店処理・注文・お預かり金額を確認してください");
+ if(!confirm("お会計 "+yen(t)+"\nお釣り "+yen(n-t)+"\n確定しますか？"))return;
+ const next=clone();
+ next.sales.push({
+  id:uid(),eventId:s.eventId,sessionId:s.id,date:today(),
+  time:new Date().toISOString(),items:JSON.parse(JSON.stringify(cart)),
+  total:t,received:n,change:n-t
+ });
+ if(save(next)){
+  cart=[];$("received").value="";render();
+  alert("会計完了！\nお釣り "+yen(n-t));
+ }
+}
+function addExpense(){
+ const eventId=$("expenseEvent").value;
+ const amount=money($("expenseAmount").value),date=$("expenseDate").value;
+ if(!state.events.some(e=>e.id===eventId)||amount===null||!validDate(date))return alert("イベント・日付・金額を確認してください");
+ const next=clone();
+ next.expenses.push({id:uid(),eventId,date,amount,category:$("expenseCategory").value,memo:$("expenseMemo").value.trim()});
+ if(save(next)){
+  $("expenseAmount").value="";$("expenseMemo").value="";render();
+ }
+}
+function renderExpenses(){
+ const id=$("expenseEvent").value;
+ const records=state.expenses.filter(e=>e.eventId===id);
+ $("expenseTotal").textContent=yen(costFor(id));
+ const root=$("expenseList");root.replaceChildren();
+ if(!records.length)empty(root,"経費の登録はありません");
+ records.slice().reverse().forEach(e=>{
+  row(root,e.category,e.date+" "+e.memo,yen(e.amount),btn("削除",()=>{
+   if(!confirm("この経費を削除しますか？"))return;
+   const next=clone();next.expenses=next.expenses.filter(x=>x.id!==e.id);
+   if(save(next))render();
+  },"danger"));
+ });
+}
+function openingCounts(){
+ return denoms.map((d,i)=>money($("denom"+i).value,true));
+}
+function openingTotal(){
+ const counts=openingCounts();
+ if(counts.includes(null))return null;
+ return counts.reduce((a,n,i)=>a+n*denoms[i],0);
+}
+function renderOpeningTotal(){
+ const t=openingTotal();
+ $("openingTotal").textContent=t===null?"入力エラー":yen(t);
+}
+function openRegister(){
+ const e=active(),counts=openingCounts(),t=openingTotal();
+ if(!e)return alert("イベントを選択してください");
+ if(today()<e.start||today()>e.end)return alert("本日はイベント開催期間外です");
+ if(session())return alert("本日の開店処理は登録済みです");
+ if(t===null||!Number.isSafeInteger(t))return alert("枚数を確認してください");
+ const next=clone();
+ next.sessions.push({id:uid(),eventId:e.id,date:today(),opening:t,counts,movements:[],closed:null});
+ if(save(next))render();
+}
+function sessionSales(s){
+ return state.sales.filter(r=>r.sessionId===s.id).reduce((a,r)=>a+r.total,0);
+}
+function expectedCash(s){
+ return s.opening+sessionSales(s)+s.movements.reduce((a,m)=>a+(m.type==="in"?m.amount:-m.amount),0);
+}
+function addMovement(){
+ const s=openSession(),amount=money($("movementAmount").value);
+ const type=$("movementType").value,memo=$("movementMemo").value.trim();
+ if(!s||amount===null||!memo)return alert("営業開始後に金額と理由を入力してください");
+ if(type==="out"&&amount>expectedCash(s))return alert("出金額が理論上の現金残高を超えています");
+ const next=clone();
+ next.sessions.find(r=>r.id===s.id).movements.push({type,amount,memo,time:new Date().toISOString()});
+ if(save(next)){
+  $("movementAmount").value="";$("movementMemo").value="";render();
+ }
+}
+function renderDifference(){
+ const s=openSession(),actual=money($("actualCash").value,true);
+ $("difference").textContent=s&&actual!==null?"現金過不足："+yen(actual-expectedCash(s)):"";
+}
+function closeRegister(){
+ const s=openSession(),actual=money($("actualCash").value,true);
+ if(!s||actual===null)return alert("営業状況と実際の現金残高を確認してください");
+ if(cart.length)return alert("未会計の注文があります");
+ const expected=expectedCash(s),difference=actual-expected;
+ if(!confirm("現金過不足 "+yen(difference)+"\n本日の営業を終了しますか？"))return;
+ const next=clone();
+ next.sessions.find(r=>r.id===s.id).closed={actual,expected,difference,time:new Date().toISOString()};
+ if(save(next)){$("actualCash").value="";render()}
+}
+function renderCash(){
+ const e=active(),s=session();
+ $("cashEvent").textContent=e?e.name+" / "+today():"イベント未選択";
+ $("openingForm").hidden=!!s;
+ $("openingStatus").textContent=s?"登録済み："+yen(s.opening)+(s.closed?"（営業終了）":"（営業中）"):"";
+ const root=$("closingSummary");root.replaceChildren();
+ $("movementList").replaceChildren();
+ if(!s){empty(root,"開店処理を行ってください");renderDifference();return}
+ row(root,"開店時レジ金","",yen(s.opening));
+ row(root,"本日の売上","",yen(sessionSales(s)));
+ const movement=s.movements.reduce((a,m)=>a+(m.type==="in"?m.amount:-m.amount),0);
+ row(root,"入出金差額","",yen(movement));
+ row(root,"理論上の現金残高","",yen(expectedCash(s)));
+ s.movements.forEach(m=>row($("movementList"),m.type==="in"?"入金":"出金",m.memo,yen(m.amount)));
+ if(s.closed){
+  row(root,"実際の現金残高","締め済み",yen(s.closed.actual));
+  row(root,"現金過不足","",yen(s.closed.difference));
+ }
+ renderDifference();
+}
+function eventSummary(root,e){
+ const sales=salesTotal(e.id),cost=costFor(e.id);
+ root.append(el("h3",e.name),el("small",e.start+" 〜 "+e.end+" / "+e.place));
+ row(root,"総売上","",yen(sales));
+ row(root,"経費合計","",yen(cost));
+ row(root,"収支差額","",yen(sales-cost));
+ const categories={};
+ state.expenses.filter(r=>r.eventId===e.id).forEach(r=>categories[r.category]=(categories[r.category]||0)+r.amount);
+ Object.entries(categories).forEach(([k,v])=>row(root,k,"",yen(v)));
+ root.append(el("h3","商品別販売実績"));
+ const items=new Map();
+ salesFor(e.id).forEach(s=>s.items.forEach(i=>{
+  const v=items.get(i.name)||{qty:0,total:0};
+  v.qty+=i.qty;v.total+=i.qty*i.price;items.set(i.name,v);
+ }));
+ items.forEach((v,k)=>row(root,k,v.qty+"個",yen(v.total)));
+ if(!items.size)empty(root,"販売実績なし");
+ root.append(el("h3","営業・レジ締め履歴"));
+ state.sessions.filter(s=>s.eventId===e.id).forEach(s=>{
+  row(root,s.date,"準備金 "+yen(s.opening),s.closed?"過不足 "+yen(s.closed.difference):"営業中");
+ });
+ root.append(el("p",e.memo||"メモなし"));
+}
+function renderEvents(){
+ const root=$("eventList");root.replaceChildren();
+ if(!state.events.length)empty(root,"イベントを登録してください");
+ state.events.slice().sort((a,b)=>b.start.localeCompare(a.start)).forEach(e=>{
+  row(root,e.name,e.start+" 〜 "+e.end,yen(salesTotal(e.id)),btn("詳細",()=>{detailId=e.id;renderEvents()}));
+ });
+ const detail=$("eventDetail");detail.replaceChildren();
+ const e=state.events.find(e=>e.id===detailId);
+ if(!e){empty(detail,"イベントを選択すると詳細が表示されます");return}
+ eventSummary(detail,e);
+ detail.append(btn("このイベントで営業する",()=>{selectEvent(e.id);show("home")},"full"));
+}
+function moveMonth(n){
+ cursor.setMonth(cursor.getMonth()+n);
+ selectedDate=dateStr(cursor);renderCalendar();
+}
+function renderCalendar(){
+ $("monthLabel").textContent=cursor.getFullYear()+"年 "+(cursor.getMonth()+1)+"月";
+ const root=$("calendar");root.replaceChildren();
+ ["日","月","火","水","木","金","土"].forEach(w=>root.append(el("div",w,"week")));
+ for(let i=0;i<cursor.getDay();i++)root.append(el("div"));
+ const days=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();
+ for(let d=1;d<=days;d++){
+  const date=dateStr(new Date(cursor.getFullYear(),cursor.getMonth(),d));
+  const b=el("button",String(d),"day"+(date===selectedDate?" selected":""));
+  state.events.filter(e=>e.start<=date&&e.end>=date).forEach(e=>b.append(el("small",e.name)));
+  b.onclick=()=>{selectedDate=date;renderCalendar()};
+  root.append(b);
+ }
+ $("selectedDateLabel").textContent=selectedDate;
+ const detail=$("calendarDetail");detail.replaceChildren();
+ const records=state.events.filter(e=>e.start<=selectedDate&&e.end>=selectedDate);
+ if(!records.length)empty(detail,"イベントなし");
+ records.forEach(e=>{
+  const box=el("div",undefined,"card");
+  eventSummary(box,e);
+  const daily=salesFor(e.id).filter(s=>s.date===selectedDate).reduce((a,s)=>a+s.total,0);
+  row(box,"選択日の売上","",yen(daily));
+  detail.append(box);
+ });
+}
+function renderSales(root,records){
+ root.replaceChildren();
+ if(!records.length)empty(root,"会計履歴なし");
+ records.slice().reverse().forEach(s=>{
+  const e=state.events.find(e=>e.id===s.eventId);
+  row(root,yen(s.total),s.date+" "+(e?.name||"")+" / "+s.items.map(i=>i.name+"×"+i.qty).join("、"),"");
+ });
+}
+function render(){
+ const id=state.activeEvent,e=active(),s=session();
+ renderSelect("activeEvent",id);
+ renderSelect("expenseEvent",$("expenseEvent").value||id);
+ $("homeSales").textContent=yen(salesTotal(id));
+ $("homeCost").textContent=yen(costFor(id));
+ $("homeProfit").textContent=yen(salesTotal(id)-costFor(id));
+ $("todayStatus").textContent=!s?"開店処理未登録":s.closed?"営業終了":"営業中・本日売上 "+yen(sessionSales(s));
+ $("registerStatus").textContent=e?e.name+(openSession()?" / 営業中":" / 開店処理が必要"):"イベントを選択してください";
+ renderSales($("recentSales"),salesFor(id).slice(-5));
+ renderSales($("allSales"),state.sales);
+ const products=$("productButtons"),list=$("productList");
+ products.replaceChildren();list.replaceChildren();
+ if(!state.products.length)empty(products,"設定から商品を登録してください");
+ state.products.forEach(p=>{
+  const b=btn(p.name,()=>addCart(p.id),"product");
+  b.append(el("span",yen(p.price)));products.append(b);
+  row(list,p.name,"税込価格",yen(p.price),btn("削除",()=>removeProduct(p.id),"danger"));
+ });
+ renderCart();renderEvents();renderCalendar();renderExpenses();renderCash();
+}
+function backup(){
+ if(!storageOK)return alert("保存データの状態を確認してください");
+ const blob=new Blob([JSON.stringify({app:"POS LOG",state},null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="pos-log-"+today()+".json";a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function restore(input){
+ const file=input.files[0];input.value="";
+ if(!file)return;
+ try{
+  const data=JSON.parse(await file.text());
+  if(data.app!=="POS LOG"||!validState(data.state))throw Error();
+  if(!confirm("現在のデータをバックアップの内容で置き換えますか？"))return;
+  if(save(data.state)){
+   cart=[];detailId="";$("received").value="";
+   $("actualCash").value="";render();alert("復元完了");
+  }
+ }catch(e){alert("バックアップファイルを確認してください")}
+}
+denoms.forEach((d,i)=>{
+ const r=el("div",undefined,"row"),input=el("input");
+ input.id="denom"+i;input.type="number";input.min="0";
+ input.step="1";input.inputMode="numeric";input.value="0";
+ input.style.width="100px";input.oninput=renderOpeningTotal;
+ r.append(el("strong",yen(d)),input);
+ $("denominationInputs").append(r);
+});
+["eventStart","eventEnd","expenseDate"].forEach(id=>$(id).value=today());
+render();
+</script>
+</body>
+</html>
