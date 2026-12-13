@@ -1,0 +1,14 @@
+
+{
+  "id": "./",
+  "name": "POS LOG",
+  "short_name": "POS LOG",
+  "description": "イベント出店向けPOSレジアプリ",
+  "lang": "ja",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f5f9",
+  "theme_color": "#2563eb"
+}
