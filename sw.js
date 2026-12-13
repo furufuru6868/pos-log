@@ -1,5 +1,5 @@
 
-const CACHE = "pos-log-v030";
+const CACHE = "pos-log-v031";
 const BASE = new URL("./", self.location.href);
 const HOME = new URL("index.html", BASE).href;
 
